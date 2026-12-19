@@ -10,15 +10,21 @@ def send(chat_id, text):
     requests.post(f"{API}/sendMessage", json={"chat_id": chat_id, "text": text})
 
 def get_price():
-    # Coba dari Yahoo Finance dulu (Gold Futures)
+    # 1. GoldPrice.org - Spot XAUUSD (paling mirip OANDA)
     try:
-        r = requests.get("https://query1.finance.yahoo.com/v8/finance/chart/GC=F", headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
-        data = r.json()
-        price = data["chart"]["result"][0]["meta"]["regularMarketPrice"]
-        return price, "Yahoo Finance (Gold Futures)"
+        r = requests.get("https://data-asg.goldprice.org/dbXRates/USD", timeout=10)
+        price = float(r.json()["items"][0]["xauPrice"])
+        return price, "GoldPrice.org (Spot)"
     except:
         pass
-    # Kalau gagal, coba dari Binance PAXG
+    # 2. Yahoo XAUUSD Spot
+    try:
+        r = requests.get("https://query1.finance.yahoo.com/v8/finance/chart/XAUUSD=X", headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+        price = r.json()["chart"]["result"][0]["meta"]["regularMarketPrice"]
+        return price, "Yahoo (XAUUSD Spot)"
+    except:
+        pass
+    # 3. Binance PAXG
     try:
         r = requests.get("https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT", timeout=10)
         price = float(r.json()["price"])
