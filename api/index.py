@@ -9,6 +9,23 @@ API = f"https://api.telegram.org/bot{TOKEN}"
 def send(chat_id, text):
     requests.post(f"{API}/sendMessage", json={"chat_id": chat_id, "text": text})
 
+def get_price():
+    # Coba dari Yahoo Finance dulu (Gold Futures)
+    try:
+        r = requests.get("https://query1.finance.yahoo.com/v8/finance/chart/GC=F", headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+        data = r.json()
+        price = data["chart"]["result"][0]["meta"]["regularMarketPrice"]
+        return price, "Yahoo Finance (Gold Futures)"
+    except:
+        pass
+    # Kalau gagal, coba dari Binance PAXG
+    try:
+        r = requests.get("https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT", timeout=10)
+        price = float(r.json()["price"])
+        return price, "Binance (PAXG)"
+    except:
+        return None, None
+
 @app.route("/")
 def home():
     return "BulsarXau Bot Online!"
@@ -26,7 +43,13 @@ def webhook():
     if text == "/start":
         send(chat_id, "👋 Selamat datang di BulsarXau!\n\nBot sinyal XAUUSD resmi dari BulsarXau.\nKetik /help untuk lihat perintah.")
     elif text == "/help":
-        send(chat_id, "📋 Perintah BulsarXau:\n/start - Mulai bot\n/signal - Contoh format sinyal XAUUSD\n/test - Tes kirim ke channel")
+        send(chat_id, "📋 Perintah BulsarXau:\n/start - Mulai bot\n/price - Cek harga XAUUSD live\n/signal - Contoh format sinyal XAUUSD\n/test - Tes kirim ke channel")
+    elif text == "/price":
+        price, source = get_price()
+        if price:
+            send(chat_id, f"🥇 XAUUSD LIVE\n\nHarga: ${price:,.2f}\nSumber: {source}\n\nKetik /signal untuk lihat contoh sinyal.")
+        else:
+            send(chat_id, "❌ Gagal ambil harga, coba lagi 10 detik.")
     elif text == "/signal":
         send(chat_id, "🥇 XAUUSD - BulsarXau SIGNAL\n\nDirection: BUY\nEntry: 3731.0\nSL: 3718.0\nTP1: 3760.0\nTP2: 3780.0\n\n⚠️ Bukan ajakan beli/jual. Kelola risiko kamu.")
     elif text == "/test":
