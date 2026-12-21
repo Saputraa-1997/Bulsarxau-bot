@@ -3,6 +3,6 @@
     { "source": "/(.*)", "destination": "/api/index.py" }
   ],
   "crons": [
-    { "path": "/auto-check", "schedule": "*/5 * * * *" }
+    { "path": "/auto-check", "schedule": "0 0 * * *" }
   ]
 }
