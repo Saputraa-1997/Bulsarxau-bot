@@ -1,9 +1,5 @@
 {
   "crons": [
-    {
-      "path": "/check-vembit",
-      "schedule": "*/5 * * * *"
-    }
-  ],
-  "rewrites": [{ "source": "/(.*)", "destination": "/api/index.py" }]
+    { "path": "/auto-check", "schedule": "*/5 * * * *" }
+  ]
 }
