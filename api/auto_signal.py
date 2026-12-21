@@ -1,6 +1,5 @@
 import requests
 
-# --- Ambil candle XAUUSD gratis dari Yahoo ---
 def get_candles(interval="15m", range_="5d"):
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/XAUUSD=X?interval={interval}&range={range_}"
     headers = {"User-Agent": "Mozilla/5.0"}
@@ -10,10 +9,7 @@ def get_candles(interval="15m", range_="5d"):
     candles = []
     for i, t in enumerate(res["timestamp"]):
         if q["close"][i] is None: continue
-        candles.append({
-            "open": q["open"][i], "high": q["high"][i],
-            "low": q["low"][i], "close": q["close"][i]
-        })
+        candles.append({"open": q["open"][i], "high": q["high"][i], "low": q["low"][i], "close": q["close"][i]})
     return candles
 
 def atr(candles, period=14):
@@ -35,82 +31,58 @@ def check_auto_signal():
     m15 = get_candles("15m", "5d")
     h1 = get_candles("60m", "1mo")
     if len(m15) < 100: return None
-
     a = atr(m15, 14)
-    last = m15[-1]
-    prev = m15[-2]
+    last = m15[-1]; prev = m15[-2]
     close, open_ = last["close"], last["open"]
     body = abs(close - open_)
     rng = last["high"] - last["low"]
     upWick = last["high"] - max(open_, close)
     loWick = min(open_, close) - last["low"]
-
-    # Bias HTF: H1 EMA 50 (proxy H4 di Pine kamu)
     h1_ema = ema(h1, 50)
-    h1_close = h1[-1]["close"]
-    biasBull = h1_close > h1_ema
-    biasBear = h1_close < h1_ema
+    biasBull = h1[-1]["close"] > h1_ema
+    biasBear = h1[-1]["close"] < h1_ema
 
-    # --- SnR: Pivot Swing 5 ---
     snr_zones = []
     for i in range(5, len(m15)-5):
         h = m15[i]["high"]; l = m15[i]["low"]
         is_ph = h == max(c["high"] for c in m15[i-5:i+6])
         is_pl = l == min(c["low"] for c in m15[i-5:i+6])
-        if is_ph:
-            snr_zones.append((h, max(m15[i]["open"], m15[i]["close"]), -1))
-        if is_pl:
-            snr_zones.append((min(m15[i]["open"], m15[i]["close"]), l, 1))
+        if is_ph: snr_zones.append((h, max(m15[i]["open"], m15[i]["close"]), -1))
+        if is_pl: snr_zones.append((min(m15[i]["open"], m15[i]["close"]), l, 1))
     snr_zones = snr_zones[-8:]
 
-    # --- SnD: Base kecil + Impuls besar ---
     snd_zones = []
     for i in range(3, len(m15)-1):
         base = m15[i-1]
-        base_body = abs(base["close"] - base["open"])
-        if base_body <= a * 0.6:
+        if abs(base["close"] - base["open"]) <= a * 0.6:
             imp = m15[i]
-            imp_body = abs(imp["close"] - imp["open"])
-            if imp_body >= a * 1.5:
+            if abs(imp["close"] - imp["open"]) >= a * 1.5:
                 if imp["close"] > imp["open"]:
                     snd_zones.append((max(base["open"], base["close"]), base["low"], 1))
                 else:
                     snd_zones.append((base["high"], min(base["open"], base["close"]), -1))
     snd_zones = snd_zones[-8:]
 
-    # --- Cek harga masuk zona? ---
     buy_zone = None; sell_zone = None
     for top, bot, d in snr_zones + snd_zones:
-        if d == 1 and last["low"] <= top and last["high"] >= bot:
-            buy_zone = (top, bot)
-        if d == -1 and last["low"] <= top and last["high"] >= bot:
-            sell_zone = (top, bot)
+        if d == 1 and last["low"] <= top and last["high"] >= bot: buy_zone = (top, bot)
+        if d == -1 and last["low"] <= top and last["high"] >= bot: sell_zone = (top, bot)
 
-    # --- Konfirmasi: Rejection / Engulfing ---
     rejBull = close > open_ and rng >= a*0.5 and loWick >= rng*0.4
     rejBear = close < open_ and rng >= a*0.5 and upWick >= rng*0.4
     engBull = prev["close"] < prev["open"] and close > open_ and close > prev["open"] and body >= a*0.5
     engBear = prev["close"] > prev["open"] and close < open_ and close < prev["open"] and body >= a*0.5
-
     trigBuy = rejBull or engBull
     trigSell = rejBear or engBear
 
-    # --- Final Signal ---
     if buy_zone and trigBuy and biasBull:
-        distal = buy_zone[1]
-        sl = distal - a * 0.15
+        sl = buy_zone[1] - a * 0.15
         risk = close - sl
         if a*0.5 <= risk <= a*3.0:
-            return {"dir": "BUY", "entry": round(close,2), "sl": round(sl,2),
-                    "tp1": round(close + risk*1,2), "tp2": round(close + risk*2,2), "tp3": round(close + risk*3,2),
-                    "reason": "SnR/SnD + " + ("Rejection" if rejBull else "Engulf") + " + Bias H1 Bull"}
-
+            return {"dir": "BUY", "entry": round(close,2), "sl": round(sl,2), "tp1": round(close + risk*1,2), "tp2": round(close + risk*2,2), "tp3": round(close + risk*3,2), "reason": "SnR/SnD + " + ("Rejection" if rejBull else "Engulf") + " + Bias H1 Bull"}
     if sell_zone and trigSell and biasBear:
-        distal = sell_zone[0]
-        sl = distal + a * 0.15
+        sl = sell_zone[0] + a * 0.15
         risk = sl - close
         if a*0.5 <= risk <= a*3.0:
-            return {"dir": "SELL", "entry": round(close,2), "sl": round(sl,2),
-                    "tp1": round(close - risk*1,2), "tp2": round(close - risk*2,2), "tp3": round(close - risk*3,2),
-                    "reason": "SnR/SnD + " + ("Rejection" if rejBear else "Engulf") + " + Bias H1 Bear"}
+            return {"dir": "SELL", "entry": round(close,2), "sl": round(sl,2), "tp1": round(close - risk*1,2), "tp2": round(close - risk*2,2), "tp3": round(close - risk*3,2), "reason": "SnR/SnD + " + ("Rejection" if rejBear else "Engulf") + " + Bias H1 Bear"}
     return None
