@@ -1,114 +1,85 @@
-  from auto_signal import check_auto_signal
-import os
-import requests
+import os, requests
 from flask import Flask, request, jsonify
+from auto_signal import check_auto_signal
 
 app = Flask(__name__)
-TOKEN = os.getenv("TELEGRAM_TOKEN")
-CHANNEL = os.getenv("CHANNEL_ID", "@Bulsarxau")
-VEMBIT_API_KEY = os.getenv("VEMBIT_API_KEY")
-API = f"https://api.telegram.org/bot{TOKEN}"
+BOT_TOKEN = os.environ.get("BOT_TOKEN")
+CHANNEL_ID = os.environ.get("CHANNEL_ID")  # @Bulsarxau atau -100xxx
 
-def send(chat_id, text):
-    requests.post(f"{API}/sendMessage", json={"chat_id": chat_id, "text": text}, timeout=10)
+def send_to_channel(text):
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    requests.post(url, json={"chat_id": CHANNEL_ID, "text": text}, timeout=15)
 
 def get_price():
-    try:
-        r = requests.get("https://api.gold-api.com/price/XAU", timeout=10)
-        price = float(r.json()["price"])
-        return price, "Gold-API (Spot)"
-    except:
-        pass
-    try:
-        r = requests.get("https://data-asg.goldprice.org/dbXRates/USD", headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
-        price = float(r.json()["items"][0]["xauPrice"])
-        return price, "GoldPrice.org (Spot)"
-    except:
-        pass
-    try:
-        r = requests.get("https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT", timeout=10)
-        price = float(r.json()["price"])
-        return price, "Binance (PAXG)"
-    except:
-        return None, None
-
-def get_vembit_account():
-    if not VEMBIT_API_KEY:
-        return None
-    try:
-        r = requests.get(
-            "https://vembit.com/api/v1/account",
-            headers={"Authorization": f"Bearer {VEMBIT_API_KEY}"},
-            timeout=10
-        )
-        return r.json()
-    except:
-        return None
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/XAUUSD=X?interval=1m&range=1d"
+    r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15).json()
+    closes = [c for c in r["chart"]["result"][0]["indicators"]["quote"][0]["close"] if c is not None]
+    return closes[-1]
 
 @app.route("/")
 def home():
-    return "BulsarXau Bot Online!"
+    return {"ok": True, "bot": "BulsarXau"}
+
+@app.route("/price")
+def price():
+    try:
+        return {"ok": True, "xauusd": round(get_price(), 2)}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+@app.route("/kirim")
+def kirim():
+    # Dipanggil dari Telegram: /kirim BUY 3657 SL 3640 TP1 3680 TP2 3700
+    # Atau dari browser: /kirim?text=BUY 3657 SL 3640 TP1 3680 TP2 3700
+    text = request.args.get("text", "")
+    if not text:
+        return {"ok": False, "msg": "Pakai: /kirim BUY 3657 SL 3640 TP1 3680 TP2 3700"}
+    parts = text.upper().split()
+    try:
+        direction = parts[0]
+        entry = parts[1]
+        sl = parts[parts.index("SL")+1]
+        tp1 = parts[parts.index("TP1")+1]
+        tp2 = parts[parts.index("TP2")+1] if "TP2" in parts else "-"
+        msg = f"📊 SIGNAL {direction}\n\nDirection: {direction}\nEntry: {entry}\nSL: {sl}\nTP1: {tp1}\nTP2: {tp2}\n\n#XAUUSD #BulsarXau"
+        send_to_channel(msg)
+        return {"ok": True, "sent": msg}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+@app.route("/auto-check")
+def auto_check():
+    sig = check_auto_signal()
+    if not sig:
+        return {"ok": True, "signal": None}
+    # Anti-duplikat simpel: cek channel publik
+    try:
+        html = requests.get("https://t.me/s/Bulsarxau", timeout=10).text
+        if str(sig['entry']) in html and sig['dir'] in html:
+            return {"ok": True, "signal": "DUPLIKAT, SKIP"}
+    except:
+        pass
+    msg = f"🤖 AUTO SIGNAL - {sig['dir']}\n\nDirection: {sig['dir']}\nEntry: {sig['entry']}\nSL: {sig['sl']}\nTP1: {sig['tp1']}\nTP2: {sig['tp2']}\nTP3: {sig['tp3']}\n\nAlasan: {sig['reason']}\nTF: M15 | SnR + SnD Radar v1.6"
+    send_to_channel(msg)
+    return {"ok": True, "signal": sig}
 
 @app.route("/webhook", methods=["POST"])
 def webhook():
-    data = request.get_json()
-    if not data or "message" not in data:
-        return jsonify({"ok": True})
-    msg = data["message"]
-    chat_id = msg["chat"]["id"]
+    data = request.json or {}
+    msg = data.get("message", {})
     text = msg.get("text", "")
-
-    if text == "/start":
-        send(chat_id, "👋 Selamat datang di BulsarXau!\n\nBot sinyal XAUUSD resmi dari BulsarXau.\nKetik /help untuk lihat perintah.")
-    elif text == "/help":
-        send(chat_id, "📋 Perintah BulsarXau:\n/start - Mulai bot\n/price - Cek harga XAUUSD live\n/signal - Contoh format sinyal\n/kirim BUY 3657 SL 3640 TP 3680 - Kirim sinyal ke channel\n/test - Tes kirim ke channel")
-    elif text == "/price":
-        price, source = get_price()
-        if price:
-            send(chat_id, f"🥇 XAUUSD LIVE\n\nHarga: ${price:,.2f}\nSumber: {source}\n\nKetik /signal untuk lihat contoh sinyal.")
-        else:
-            send(chat_id, "❌ Gagal ambil harga, coba lagi 10 detik.")
-    elif text == "/signal":
-        send(chat_id, "🥇 XAUUSD - BulsarXau SIGNAL\n\nDirection: BUY\nEntry: 3657.0\nSL: 3640.0\nTP1: 3680.0\nTP2: 3700.0\n\n⚠️ Bukan ajakan beli/jual. Kelola risiko kamu.")
+    chat_id = msg.get("chat", {}).get("id")
+    if text.startswith("/price"):
+        p = round(get_price(), 2)
+        requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json={"chat_id": chat_id, "text": f"XAUUSD: {p}"})
     elif text.startswith("/kirim"):
-        # Format: /kirim BUY 3657 SL 3640 TP 3680
-        try:
-            parts = text.split()
-            arah = parts[1].upper()
-            entry = parts[2]
-            sl = parts[4]
-            tp = parts[6]
-            pesan = f"🥇 XAUUSD - BulsarXau SIGNAL\n\nDirection: {arah}\nEntry: {entry}\nSL: {sl}\nTP1: {tp}\nTP2: {tp}\n\n⚠️ Bukan ajakan beli/jual. Kelola risiko kamu."
-            send(CHANNEL, pesan)
-            send(chat_id, "✅ Sinyal terkirim ke channel @Bulsarxau!")
-        except:
-            send(chat_id, "❌ Format salah!\nContoh yang benar:\n/kirim BUY 3657 SL 3640 TP 3680")
-    elif text == "/test":
-        send(CHANNEL, "✅ Tes Bot BulsarXau BERHASIL connect ke channel @Bulsarxau!")
-        send(chat_id, "Terkirim ke channel, cek @Bulsarxau!")
+        # /kirim BUY 3657 SL 3640 TP1 3680 TP2 3700
+        q = text.replace("/kirim", "").strip()
+        # Panggil fungsi kirim lewat internal
+        import urllib.parse
+        r = requests.get(f"{request.host_url}kirim?text={urllib.parse.quote(q)}", timeout=15)
+        requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json={"chat_id": chat_id, "text": "✅ Terkirim ke channel!"})
     return jsonify({"ok": True})
-
-@app.route("/alert", methods=["POST"])
-def alert():
-    data = request.get_json(force=True, silent=True) or {}
-    text = data.get("message", str(data))
-    send(CHANNEL, f"🥇 XAUUSD - BulsarXau SIGNAL\n\n{text}\n\n⚠️ Bukan ajakan beli/jual. Kelola risiko kamu.")
-    return jsonify({"ok": True})
-
-@app.route("/check-vembit")
-def check_vembit():
-    data = get_vembit_account()
-    if not data:
-        return jsonify({"ok": False})
-    positions = data.get("openPositions", []) or []
-    if not positions:
-        return jsonify({"ok": True, "msg": "Tidak ada posisi, tidak kirim"})
-    for p in positions:
-        symbol = p.get("symbol", "XAUUSD")
-        side = p.get("side", "")
-        entry = p.get("entryPrice", p.get("entry", ""))
-        send(CHANNEL, f"🥇 {symbol} - BulsarXau SIGNAL\n\nDirection: {side}\nEntry: {entry}\n\n⚠️ Bukan ajakan beli/jual. Kelola risiko kamu.")
-    return jsonify({"ok": True, "positions": len(positions)})
 
 if __name__ == "__main__":
     app.run()
