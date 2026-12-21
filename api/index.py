@@ -1,3 +1,4 @@
+  from auto_signal import check_auto_signal
 import os
 import requests
 from flask import Flask, request, jsonify
